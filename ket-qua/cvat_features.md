@@ -1,0 +1,24 @@
+# Tính năng CVAT cần có — Nhóm VPTT (nâng cao)
+
+Ít nhất 5 tính năng. Mỗi tính năng gắn trực tiếp với vấn đề có số liệu mà nhóm đã gặp trong Day 28 (`metrics_repro.md`, `slices.md`, `triage.json`).
+
+| # | Vấn đề (sequence / track / episode, kèm số) | Hành vi mong muốn | Ưu tiên và lý do | Đo trước / sau bằng gì |
+| --- | --- | --- | --- | --- |
+| 1 | **Chồng đè & trùng lặp hộp nhãn trên cùng vật thể:** mẫu `VPTT` gặp 4/40 episode (`03-id-P20032-7`, `03-cls-L1144-7`, `05-id-P20327-33`, `01-id-L1404-56`); toàn gói có **20 cặp** hộp nhãn chồng đè trong cùng frame (`IoU > 0,3`, nhiều cặp đạt `0,91–1,00`). | Khi annotator tạo/kéo hộp có `BEV IoU > 0,3` với track khác ở cùng frame, CVAT tô viền cam và hiện hộp thoại buộc chọn *Hợp nhất track* hoặc *Xóa hộp dư* trước khi lưu frame. | **P0** — Tránh sinh đồng thời lỗi giả `id` và `cls` (chiếm 50% số ca `LBL` trong mẫu 40). | Số cặp hộp nhãn chồng đè (`IoU > 0,3`) trên 300 frame: từ **20 cặp → 0 cặp**. |
+| 2 | **Kích thước & hướng nội tại không ổn định theo track:** toàn bộ **6 track `Class 1`** phình kích thước `1,35×` ở giữa track (`seq01/04/05`) và nhiều track lật `yaw 180°` (như `seq01 L1121`, `seq04 L1378` khiến phải dùng `15/30` dòng `fixes.csv`). | Thanh **Sức khỏe track** bên cạnh danh sách track: khóa tỉ lệ `(l, w, h)` theo mặc định cho vật cứng (`Class 1–3`) và cảnh báo đỏ tức thì khi tỉ lệ kích thước nhảy `≥ 1,3×` hoặc `yaw` đổi `> 120°` giữa 2 frame liền kề. | **P0** — Ngăn lỗi trôi kích thước và lật đầu xe do thao tác nội suy/kéo tay trên CVAT 3D. | Số thao tác sửa `set_size`/`set_yaw` cần làm ở vòng QC hậu kỳ (giảm từ **15 thao tác** trên 5 seq xuống **0**). |
+| 3 | **Hộp nhãn ảo 0 điểm tách biệt với vùng mất cảm biến:** lát `< 8 điểm` có **888 hộp** (recall chỉ `8,0%`), trong đó vừa có **58 frame** mất cung góc LiDAR 120° (`SNS`), vừa có **9 track ảo = 45 hộp** `0 điểm` nằm ngoài vùng mất LiDAR (`LBL`). | Tự động đếm `n_points` trong mỗi cuboid và kiểm tra mật độ cung phương vị 30°: nếu hộp có `≤ 1 điểm` ở cự ly `< 45 m` mà cung góc đó vẫn có điểm nền, gắn cờ **"Hộp ảo (LBL)"**; nếu cả cung góc trống điểm, gắn nhãn **"Mất cảm biến (SNS)"**. | **P1** — Tách rạch ròi lỗi cảm biến khỏi lỗi annotator quên xóa keyframe nội suy. | Số hộp ảo 0 điểm lọt vào bản giao nộp: từ **45 hộp (9 track) → 0 hộp**; thời gian rà `0-point` giảm từ ~20 phút xuống **< 2 giây**. |
+| 4 | **Lệch đồng bộ frame (`t ± 1`) & đứt ID qua khoảng đứt `ego.json`:** `sequence_03` đoạn `f=22–30` sau gap `f=21` bị trễ 1 frame khiến recall tụt còn `7,6% (9/118)` và Precision còn `85,1%`; tại gap `f=5` có `3/3` track đổi ID. | Cổng kiểm **Pre-close Job Gate** tự đối chiếu `labels[f]` với phân bố điểm/dự đoán ở `f ± 1` ngay sau mọi `ego = null`, và hiện gợi ý **So sánh nối ID qua gap** giữa track kết thúc ở `g-1` và track mới mở ở `g`. | **P0** — Phát hiện sớm lỗi quy trình `PRC` làm hỏng hàng loạt `118` hộp và `134` FP giả. | Độ lệch frame `PRC` lọt qua kiểm tra: từ **9 frame (`f=22–30`) → 0 frame** trước khi giao nộp. |
+| 5 | **Lớp phủ đối chiếu v1/v2 theo lát & nhật ký bằng chứng có số:** Recall gộp chỉ giảm `-3,6 điểm %`, che khuất `Class 5` tụt `-40,2 điểm %` (`210/245` TP mất) và `Class 3` bị v2 co dài còn `0,62×` (nhưng vẫn đạt `IoU ≥ 0,3`). | Cho phép nạp 2 lớp dự đoán (baseline vs candidate) trực tiếp trong giao diện kiểm định, tính sẵn bảng cắt lát theo `Class 1–5`, mật độ điểm và tỉ lệ `l_pred/l_gt`, và bắt buộc ô ghi chú phải có con số khi gán mã lỗi. | **P1** — Chặn hoàn toàn thói quen sửa nhãn cho khớp mô hình mới và gán nguyên nhân cảm tính. | Tỉ lệ phát hiện hồi quy theo class/kích thước trước release: **100%** (so với bị che bởi recall gộp). |
+
+## Tính năng đã làm (Phần B)
+
+- **Tên tính năng:** **Track Health & Pre-Close QC Gate** (`src/tinh-nang/track_health_qc.py`), hiện thực hóa các tính năng #1, #2, #3, #4 và #5 ở mức CLI chạy trực tiếp trên gói dữ liệu của bài lab.
+- **Cách chạy (2 dòng từ thư mục gốc repo):**
+
+```sh
+python -m pip install -r requirements.txt
+python src/tinh-nang/track_health_qc.py --pack student_pack
+```
+
+- **Con số đo hiệu quả thực tế:** Chạy qua toàn bộ `5` sequence / `300` frame / `6.816` hộp nhãn trong **`1,659 giây`**, tự động phát hiện chính xác **58/58 frame** mất cung góc LiDAR, đoạn lệch đồng bộ **9 frame (`f=22–30`)** của `sequence_03`, **9/9 track ảo (`45` hộp)**, **20 cặp** hộp chồng đè `IoU > 0,3`, **29 track** biến dạng kích thước / **101 track** lật yaw `> 120°`, đồng thời cảnh báo ngay hồi quy **`Class 5` (`-40,2 điểm %`)** và **`Class 3` co dài `0,62×`** (so với ~35–45 phút rà tay thủ công qua từng frame/track).
+- **Phạm vi đã làm và giới hạn:** Đã chạy hoàn chỉnh dạng CLI độc lập tương thích với cấu trúc xuất của `evalkit` và chỉ in số tổng hợp (tuân thủ quy tắc bảo mật VinFast); chưa đóng gói thành extension UI gắn trực tiếp lên thanh công cụ của server CVAT web.
